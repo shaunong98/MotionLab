@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# Large training artifacts
+checkpoints/
+experiments/
+results/
+datasets/
+
+# Logs
+*.out
+
+# Editor
+.vscode/
+*.code-workspace

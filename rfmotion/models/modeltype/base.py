@@ -26,7 +26,11 @@ class BaseModel(LightningModule):
         # task_epoch = [0, 100, 200, 300, 500, 600, 700, 800]
 
         self.task_order = ["masked&hint&inbetween", "text", "style", "source_hint", "source_text", "text_inbetween&hint", "source_text_hint"]
-        task_epoch = [1000, 300, 300, 200, 200, 200, 200]
+        # BABEL (single HumanML3D-format dataset, editing/style dropped): compressed curriculum
+        # for the ~1820-epoch budget. cumsum -> [300, 450, 600, 800, 1000, 1200, 1400]:
+        # pretrain (masked/hint/inbetween) to 300, +text to 450, +text_hint/text_inbetween to 600,
+        # then full kept-task mix for the remainder. (Original HumanML3D scale: [1000,300,300,...].)
+        task_epoch = [300, 150, 150, 200, 200, 200, 200]
 
         self.task_epoch = np.cumsum(task_epoch).tolist()
         self.task_FID = {
@@ -109,10 +113,14 @@ class BaseModel(LightningModule):
         return self.allsplit_step("train", batch, batch_idx)
 
     def validation_step(self, batch, batch_idx):
-        return self.allsplit_step("val", batch, batch_idx)
+        # Force fp32 for eval/metrics: bf16 autocast (TRAIN.PRECISION: bf16) leaks into the
+        # metric path (recover_from_ric) and clashes with fp32 tensors. Training stays bf16.
+        with torch.autocast(device_type="cuda", enabled=False):
+            return self.allsplit_step("val", batch, batch_idx)
 
     def test_step(self, batch, batch_idx):
-        return self.allsplit_step("test", batch, batch_idx)
+        with torch.autocast(device_type="cuda", enabled=False):
+            return self.allsplit_step("test", batch, batch_idx)
 
     def predict_step(self, batch, batch_idx):
         return self.forward(batch)

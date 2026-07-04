@@ -47,25 +47,20 @@ def _chunked_feed_forward(ff: nn.Module, hidden_states: torch.Tensor, chunk_dim:
 
 def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.0,
         is_causal=False, scale=None, enable_gqa=False) -> torch.Tensor:
-    B, H, L, S = query.size(0), query.size(1), query.size(-2), key.size(-2)
-    scale_factor = 1 / math.sqrt(query.size(-1)) if scale is None else scale
-    attn_bias = torch.zeros(B, H, L, S, dtype=query.dtype, device=query.device)
-
-    if attn_mask is not None:
-        if attn_mask.dtype == torch.bool:
-            attn_bias.masked_fill_(attn_mask.logical_not(), float("-inf"))
-        else:
-            attn_bias += attn_mask
-
+    # Dispatch to PyTorch's fused SDPA (flash / mem-efficient kernels) instead of
+    # materializing the B×H×L×S score matrix (+attn_bias +softmax), which was the
+    # O(L²) memory blow-up that forced batch 64->32 on the combo tasks. Semantics are
+    # identical: F.sdpa keeps bool-mask True positions (== masked_fill(~mask, -inf)),
+    # and its default scale is 1/sqrt(head_dim) (== the old scale_factor). See the
+    # identity term in compute_boolean_matrix() which guarantees no all-masked row.
     if enable_gqa:
-        key = key.repeat_interleave(query.size(-3)//key.size(-3), -3)
-        value = value.repeat_interleave(query.size(-3)//value.size(-3), -3)
+        key = key.repeat_interleave(query.size(-3) // key.size(-3), -3)
+        value = value.repeat_interleave(query.size(-3) // value.size(-3), -3)
 
-    attn_weight = query @ key.transpose(-2, -1) * scale_factor
-    attn_weight += attn_bias
-    attn_weight = torch.softmax(attn_weight, dim=-1)
-    attn_weight = torch.dropout(attn_weight, dropout_p, train=True)
-    return attn_weight @ value
+    return F.scaled_dot_product_attention(
+        query, key, value, attn_mask=attn_mask,
+        dropout_p=dropout_p, is_causal=is_causal, scale=scale,
+    )
 
 class FeedForward(nn.Module):
     r"""

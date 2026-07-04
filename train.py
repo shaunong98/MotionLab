@@ -97,7 +97,7 @@ def main(cfg,logger):
             monitor="epoch",
             every_n_epochs=cfg.LOGGER.SAVE_CHECKPOINT_EPOCH,
             save_top_k=-1,
-            save_last=False,
+            save_last=True,  # persist exact END_EPOCH state as last.ckpt (numbered saves only land every 50 epochs)
             save_on_train_epoch_end=True,
         ),      
     ]
@@ -117,6 +117,7 @@ def main(cfg,logger):
         logger=loggers,
         callbacks=callbacks,
         check_val_every_n_epoch=cfg.LOGGER.CHECK_VAL_EVERY_N_EPOCH,
+        precision=cfg.TRAIN.get("PRECISION", 32),  # set TRAIN.PRECISION: bf16 for ~1.5-1.8x speedup on Ampere
     )
     logger.info("Trainer initialized")
 

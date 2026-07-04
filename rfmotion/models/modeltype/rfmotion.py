@@ -256,6 +256,12 @@ class RFMOTION(BaseModel):
         motion = batch["motion"].to(self.device)
         lengths = batch["length"]
 
+        # HumanML3D-only datasets (mld_collate) have no paired source/target motion.
+        # The triple-augmentation below only mixes in source/target as extra samples,
+        # so fall back to the single motion when those keys are absent.
+        if "source_motion" not in batch:
+            return motion, lengths
+
         # reference_motion = batch["reference_motion"].to(self.device)
         # reference_lengths = batch["reference_length"].detach().cpu().tolist()
 
@@ -2206,39 +2212,21 @@ class RFMOTION(BaseModel):
                 elif choice < 0.1:
                     rs_set = self.train_rectified_flow_recon(batch)
                 elif choice < 0.55: # old tasks
-                    if self.current_epoch < self.task_epoch[1]: # text
+                    # Editing (source_*) and style tasks dropped: HumanML3D-only, single-motion scope.
+                    if self.current_epoch < self.task_epoch[1]: # text not yet introduced
                         task_list = ["inbetween", "hint",]
-                    elif self.current_epoch < self.task_epoch[2]: # style
+                    elif self.current_epoch < self.task_epoch[2]: # add text
                         task_list = ["inbetween", "hint", "text"]
-                    elif self.current_epoch < self.task_epoch[3]: # source_hint
-                        task_list = ["inbetween", "hint", "text", "style"]
-                    elif self.current_epoch < self.task_epoch[4]: # source_text
-                        task_list = ["inbetween", "hint", "text", "style", "source_hint"]
-                    elif self.current_epoch < self.task_epoch[5]: # text_inbetween&hint
-                        task_list = ["inbetween", "hint", "text", "style", "source_hint", "source_text"]
-                    elif self.current_epoch < self.task_epoch[6]: # source_text_hint
-                        task_list = ["inbetween", "hint", "text", "style", "source_hint", "source_text", "text_inbetween", "text_hint"]
-                    else: # depened on FID
-                        task_list = ["inbetween", "hint", "text", "style", "source_hint", "source_text", "text_inbetween", "text_hint", "source_text_hint"]
+                    else: # add text+hint / text+inbetween combos
+                        task_list = ["inbetween", "hint", "text", "text_inbetween", "text_hint"]
                     task = self.get_tasks(task_list)
                     rs_set = self.train_tasks(task, batch)
                 else: # new tasks
-                    if self.current_epoch < self.task_epoch[1]: # text
+                    # Focus stages: text first, then the text+hint / text+inbetween combos.
+                    if self.current_epoch < self.task_epoch[2]:
                         rs_set = self.train_rectified_flow_text(batch)
-                    elif self.current_epoch < self.task_epoch[2]: # style
-                        rs_set = self.train_rectified_flow_style(batch)
-                    elif self.current_epoch < self.task_epoch[3]: # source_hint
-                        rs_set = self.train_rectified_flow_source_hint(batch)
-                    elif self.current_epoch < self.task_epoch[4]: # source_text
-                        rs_set = self.train_rectified_flow_source_text(batch)
-                    elif self.current_epoch < self.task_epoch[5]: # text_inbetween&hint
+                    else:
                         task_list = ["text_inbetween", "text_hint"]
-                        task = self.get_tasks(task_list)
-                        rs_set = self.train_tasks(task, batch)
-                    elif self.current_epoch < self.task_epoch[6]: # source_text_hint
-                        rs_set = self.train_rectified_flow_source_text_hint(batch)
-                    else: # depened on FID
-                        task_list = ["inbetween", "hint", "text", "style", "source_hint", "source_text", "text_inbetween", "text_hint", "source_text_hint"]
                         task = self.get_tasks(task_list)
                         rs_set = self.train_tasks(task, batch)
             loss = self.losses[split].update(rs_set)
